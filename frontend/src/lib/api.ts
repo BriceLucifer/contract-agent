@@ -9,8 +9,14 @@ export type ContractType =
   | "Research Subcontract"
   | "Material Transfer Agreement"
   | "Data Transfer Agreement"
+  | "Data Access Agreement"
   | "Collaboration Agreement"
   | "Confidential Disclosure Agreement"
+  | "Master Services Agreement"
+  | "Provision of Services Agreement"
+  | "Consultancy Services Agreement"
+  | "Clinical Trial Research Agreement"
+  | "Student Research Agreement"
   | "Unknown";
 
 export type FlagLevel = "green" | "amber" | "red" | "blue";
@@ -46,6 +52,37 @@ export interface ContractReview {
   generated_at: string;
   metrics: ReviewMetrics;
   references_used: string[];
+  clause_count: number | null;
+  compare_counts: Record<FlagLevel, number> | null;
+  clauses_list: Array<{ id: string; title: string }> | null;
+  compare_flags: FlagItem[] | null;
+}
+
+export interface UoaPosition {
+  id: string;
+  topic: string;
+  category: string;
+  preferred: string;
+  acceptable: string;
+  escalation_to: string;
+  applies_to: string[];
+}
+
+export interface ClauseItem {
+  id: string;
+  title: string;
+  text: string;
+}
+
+export interface ClauseListResponse {
+  document_id: string;
+  clause_count: number;
+  clauses: ClauseItem[];
+}
+
+export interface CompareResult {
+  flags: FlagItem[];
+  counts: Record<FlagLevel, number>;
 }
 
 export interface SampleEntry {
@@ -53,36 +90,8 @@ export interface SampleEntry {
   label: string;
   description: string;
   filename: string;
+  contract_type_hint: string;
   size_bytes: number;
-}
-
-export interface EvalReport {
-  case: string;
-  ran_at: string;
-  contract_type_predicted: string;
-  contract_type_expected: string;
-  contract_type_correct: boolean;
-  n_clauses: number;
-  n_matched: number;
-  n_unmatched: number;
-  exact_match_accuracy: number;
-  macro_f1: number;
-  severity_off_by_one: number;
-  per_level: Record<
-    FlagLevel,
-    { precision: number; recall: number; f1: number; support: number }
-  >;
-  confusion: Record<string, Record<string, number>>;
-  rows: {
-    gold_level: FlagLevel;
-    pred_level: FlagLevel | null;
-    topic_id: string | null;
-    clause_match: string;
-    ok: boolean;
-  }[];
-  metrics: ReviewMetrics & { wall_ms: number };
-  predicted_counts: Record<FlagLevel, number>;
-  summary: string;
 }
 
 export interface UploadResponse {
@@ -103,11 +112,12 @@ export interface ClassifyResponse {
 export interface HealthResponse {
   status: "ok";
   llm_configured: boolean;
+  llm_status: string;
   supported_uploads: string[];
   max_upload_mb: number;
 }
 
-const BASE = "/api";
+const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(BASE + path, init);
@@ -120,6 +130,9 @@ async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => jfetch<HealthResponse>("/health"),
+
+  positions: () =>
+    jfetch<{ source: string; positions: UoaPosition[] }>("/positions"),
 
   upload: async (file: File): Promise<UploadResponse> => {
     const fd = new FormData();
@@ -135,10 +148,23 @@ export const api = {
 
   samples: () => jfetch<{ samples: SampleEntry[] }>("/samples"),
 
+  clauses: (documentId: string) =>
+    jfetch<ClauseListResponse>(`/document/${documentId}/clauses`),
+
+  compare: (documentId: string) =>
+    jfetch<CompareResult>(`/compare/${documentId}`, { method: "POST" }),
+
+  augment: (documentId: string) =>
+    jfetch<CompareResult>(`/augment/${documentId}`, { method: "POST" }),
+
+  summarize: (documentId: string) =>
+    jfetch<ContractReview>(`/summary/${documentId}`, { method: "POST" }),
+
   loadSample: (sampleId: string) =>
     jfetch<UploadResponse>(`/samples/${sampleId}/load`, { method: "POST" }),
 
-  evalLatest: () => jfetch<EvalReport>("/eval/latest"),
+  cachedReport: (sampleId: string) =>
+    jfetch<ContractReview>(`/samples/${sampleId}/report`),
 
   chat: (body: {
     document_id?: string;

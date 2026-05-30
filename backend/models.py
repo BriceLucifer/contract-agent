@@ -7,6 +7,18 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+# Sentinel used inside clause ids to disambiguate duplicates emitted by the
+# LLM splitter (e.g. three clauses starting with "Agreement" all get id="A").
+# Storage keeps the suffix so dict lookups stay unique; display and LLM
+# prompts strip it via display_clause_id() so the user-facing id is just "A".
+DUP_SENTINEL = "__dup__"
+
+
+def display_clause_id(clause_id: str) -> str:
+    """Strip the duplicate-disambiguation suffix from a clause id."""
+    return clause_id.split(DUP_SENTINEL, 1)[0]
+
+
 class ContractType(str, Enum):
     PUBLIC_RESEARCH = "Public Research Contract"
     COMMERCIAL_RESEARCH = "Commercial Research Contract"
@@ -48,6 +60,7 @@ class FlagItem(BaseModel):
     standard_ref: str | None = Field(
         None, description="Which UoA position / template this maps to"
     )
+    text: str = Field("", description="Full clause text")
 
 
 class ReviewMetrics(BaseModel):
@@ -74,6 +87,11 @@ class ContractReview(BaseModel):
     generated_at: str
     metrics: ReviewMetrics = ReviewMetrics()
     references_used: list[str] = []
+    # Per-step pipeline data (populated for both live runs and cached reports)
+    clause_count: int | None = None
+    compare_counts: dict[str, int] | None = None
+    clauses_list: list[dict] | None = None        # [{id, title}] from ingest
+    compare_flags: list[FlagItem] | None = None   # seed flags before augment
 
 
 class ClassifyResponse(BaseModel):
@@ -82,6 +100,12 @@ class ClassifyResponse(BaseModel):
     contract_type: ContractType
     confidence: float
     rationale: str
+
+
+class CompareResponse(BaseModel):
+    """Flags + counts returned after the deterministic compare step."""
+    flags: list[FlagItem]
+    counts: dict[str, int]
 
 
 class UploadResponse(BaseModel):
